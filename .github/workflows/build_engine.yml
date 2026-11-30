@@ -104,7 +104,7 @@ jobs:
                    /usr/local/aws-cli /usr/local/aws-sam-cli /opt/microsoft /usr/local/share/vcpkg \
                    /usr/local/n /usr/share/kotlin /usr/local/lib/heroku /usr/lib/firefox \
                    /opt/google /usr/lib/mono; do
-            sudo rm -rf $d &
+            sudo rm -rf "$d" &
           done
           wait
           sudo apt-get clean || true
@@ -158,16 +158,20 @@ jobs:
           H="${{ inputs.engine_hash }}"
           if gh api "repos/flutter/flutter/commits/$H" --jq .sha >/dev/null 2>&1; then
             echo "layout=mono: engine lives in flutter/flutter"
-            echo "SRC=$GITHUB_WORKSPACE/work/engine/src" >> "$GITHUB_ENV"
-            echo "DART=$GITHUB_WORKSPACE/work/engine/src/flutter/third_party/dart" >> "$GITHUB_ENV"
-            echo "GCLIENT_NAME=." >> "$GITHUB_ENV"
-            echo "GCLIENT_URL=https://github.com/flutter/flutter.git@$H" >> "$GITHUB_ENV"
+            {
+              echo "SRC=$GITHUB_WORKSPACE/work/engine/src"
+              echo "DART=$GITHUB_WORKSPACE/work/engine/src/flutter/third_party/dart"
+              echo "GCLIENT_NAME=."
+              echo "GCLIENT_URL=https://github.com/flutter/flutter.git@$H"
+            } >> "$GITHUB_ENV"
           elif gh api "repos/flutter/engine/commits/$H" --jq .sha >/dev/null 2>&1; then
             echo "layout=split: engine lives in flutter/engine"
-            echo "SRC=$GITHUB_WORKSPACE/work/src" >> "$GITHUB_ENV"
-            echo "DART=$GITHUB_WORKSPACE/work/src/third_party/dart" >> "$GITHUB_ENV"
-            echo "GCLIENT_NAME=src/flutter" >> "$GITHUB_ENV"
-            echo "GCLIENT_URL=https://github.com/flutter/engine.git@$H" >> "$GITHUB_ENV"
+            {
+              echo "SRC=$GITHUB_WORKSPACE/work/src"
+              echo "DART=$GITHUB_WORKSPACE/work/src/third_party/dart"
+              echo "GCLIENT_NAME=src/flutter"
+              echo "GCLIENT_URL=https://github.com/flutter/engine.git@$H"
+            } >> "$GITHUB_ENV"
           else
             echo "::error::$H is not a commit of flutter/flutter or flutter/engine - wrong engine hash?"
             exit 1
@@ -213,7 +217,7 @@ jobs:
           HB=$!
           trap 'kill $HB 2>/dev/null || true' EXIT
           # only libflutter.so, not the whole engine (embedding jars, tests, tools...)
-          ninja -j"$(nproc)" -C out/$OUT_DIR flutter/shell/platform/android:flutter_shell_native
+          ninja -j"$(nproc)" -C "out/$OUT_DIR" flutter/shell/platform/android:flutter_shell_native
 
       # Keep the unstripped library even if a later step fails, so a packaging bug never costs a rebuild.
       - name: Save unstripped libflutter.so

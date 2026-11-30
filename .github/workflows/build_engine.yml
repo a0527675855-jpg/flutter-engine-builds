@@ -45,13 +45,47 @@ on:
 
 permissions:
   contents: read
+  actions: read  # engine_dedup.py lists runs, jobs and artifacts
 
-concurrency:
-  group: engine-${{ inputs.android_cpu }}-${{ inputs.engine_hash }}
-  cancel-in-progress: false
+# No workflow-level concurrency: GitHub keeps only one pending run per group and cancels the
+# others, which would drop their callbacks. The check job below dedups builds instead.
 
 jobs:
+  # Build each engine once. If another run is already building it, wait for that run and only
+  # run this run's callback (e.g. a different package); if the callback is the same, do nothing.
+  # The job name carries the callback inputs: engine_dedup.py compares runs by it.
+  check:
+    name: "check ${{ inputs.callback_inputs }} ${{ inputs.callback_app }} ${{ inputs.callback_apk_url }} ${{ inputs.callback_workflow }} ${{ inputs.callback_repo }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      callback: ${{ steps.decide.outputs.callback }}
+      join_run: ${{ steps.decide.outputs.join_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_TAG: engine-${{ inputs.android_cpu }}-${{ inputs.engine_hash }}
+          WORKFLOW_FILE: build_engine.yml
+        run: python3 tools/engine_dedup.py decide
+
+  # Another run builds this engine: wait for it to finish.
+  wait:
+    needs: check
+    if: needs.check.outputs.join_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/engine_dedup.py wait "${{ needs.check.outputs.join_run }}"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -104,18 +138,7 @@ jobs:
           df -h / "$GITHUB_WORKSPACE"
 
       - name: Validate extra root certificates
-        run: |
-          python3 - <<'PY'
-          import re, subprocess
-          pem = open("certs/extra_roots.pem").read()
-          certs = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem, re.S)
-          assert certs, "no certificates found"
-          for c in certs:
-              out = subprocess.run(["openssl", "x509", "-noout", "-fingerprint", "-sha256"],
-                                   input=c, text=True, capture_output=True, check=True).stdout
-              print(out.strip())
-          print(len(certs), "certificates OK")
-          PY
+        run: python3 tools/validate_certs.py certs/extra_roots.pem
 
       - name: Install build tools
         run: |
@@ -235,9 +258,14 @@ jobs:
 
   # Optional: run the workflow that asked for this engine again, now that the engine exists.
   # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions: read/write on the callback repo).
+  # Runs after this run's build, after the run it waited for, or at once if the engine already exists.
   callback:
-    needs: build
-    if: inputs.callback_workflow != '' || (inputs.callback_app != '' && inputs.callback_apk_url != '')
+    needs: [check, wait, build]
+    if: >-
+      always() && needs.check.result == 'success' && needs.check.outputs.callback == 'true' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.wait.result == 'success' || needs.wait.result == 'skipped') &&
+      (inputs.callback_workflow != '' || (inputs.callback_app != '' && inputs.callback_apk_url != ''))
     runs-on: ubuntu-latest
     steps:
       - name: Run the requesting workflow again

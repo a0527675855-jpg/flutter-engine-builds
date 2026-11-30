@@ -50,8 +50,26 @@ src = replace_once(src, "#include <openssl/bio.h>\n",
                    "#include <openssl/bio.h>\n#include <openssl/pem.h>\n")
 src = replace_once(src, "namespace dart {\nnamespace bin {\n",
                    "namespace dart {\nnamespace bin {\n" + helper)
-src = replace_once(src, "    LoadRootCertCache(android_cacerts);\n    return;\n",
-                   "    LoadRootCertCache(android_cacerts);\n"
-                   "    AddExtraRoots(context());\n    return;\n")
+# Inject AddExtraRoots(context()) right before the `return;` of the Android
+# branch in TrustBuiltinRoots(). The exact source shape changed across Dart
+# versions, so try known anchors newest-first and apply the first that
+# matches exactly once.
+android_anchors = [
+    # Dart 3.9+: android_cacerts split into apex/system inside an if/else.
+    ("      LoadRootCertCache(android_system_cacerts);\n    }\n    return;\n",
+     "      LoadRootCertCache(android_system_cacerts);\n    }\n"
+     "    AddExtraRoots(context());\n    return;\n"),
+    # Older Dart: single android_cacerts.
+    ("    LoadRootCertCache(android_cacerts);\n    return;\n",
+     "    LoadRootCertCache(android_cacerts);\n"
+     "    AddExtraRoots(context());\n    return;\n"),
+]
+for old, new in android_anchors:
+    if src.count(old) == 1:
+        src = src.replace(old, new)
+        break
+else:
+    sys.exit("no known Android TrustBuiltinRoots anchor matched; "
+             "the Dart source shape changed again — update android_anchors")
 target.write_text(src)
 print("patched", target)

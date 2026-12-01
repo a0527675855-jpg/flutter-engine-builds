@@ -13,6 +13,8 @@ Each run starts with a `check` job (`tools/engine_dedup.py`):
 - If the engine artifact already exists, the build is skipped and the callback runs right away.
 - If another run is already building the same engine (`engine-<cpu>-<hash>`), this run does not build.
   Its `wait` job waits for that build, then runs this run's own callback (e.g. for another package).
+- The callback runs even if the build failed: the requesting workflow then fails with a clear error
+  (engine still missing), so it never stays on a "successful" run that stopped for the engine.
 - If another active run already has the very same callback inputs, this run does nothing.
 
 Re-running an old run replays its original commit. To pick up fixes from `main`, start the workflow

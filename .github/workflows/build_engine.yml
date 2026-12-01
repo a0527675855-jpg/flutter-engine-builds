@@ -263,12 +263,13 @@ jobs:
   # Optional: run the workflow that asked for this engine again, now that the engine exists.
   # Needs the PATCH_REPO_TOKEN secret (fine-grained PAT, Actions: read/write on the callback repo).
   # Runs after this run's build, after the run it waited for, or at once if the engine already exists.
+  # It also runs when the build (or the build it waited for) FAILED: the requesting workflow then
+  # finds no engine and fails with a clear error, so its chain always ends in a real result instead
+  # of a run that stopped "successfully" and never came back.
   callback:
     needs: [check, wait, build]
     if: >-
-      always() && needs.check.result == 'success' && needs.check.outputs.callback == 'true' &&
-      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
-      (needs.wait.result == 'success' || needs.wait.result == 'skipped') &&
+      always() && !cancelled() && needs.check.result == 'success' && needs.check.outputs.callback == 'true' &&
       (inputs.callback_workflow != '' || (inputs.callback_app != '' && inputs.callback_apk_url != ''))
     runs-on: ubuntu-latest
     steps:

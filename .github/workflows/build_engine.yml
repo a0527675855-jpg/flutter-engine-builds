@@ -168,7 +168,7 @@ jobs:
             echo "layout=split: engine lives in flutter/engine"
             {
               echo "SRC=$GITHUB_WORKSPACE/work/src"
-              echo "DART=$GITHUB_WORKSPACE/work/src/third_party/dart"
+              echo "DART=$GITHUB_WORKSPACE/work/src/flutter/third_party/dart"
               echo "GCLIENT_NAME=src/flutter"
               echo "GCLIENT_URL=https://github.com/flutter/engine.git@$H"
             } >> "$GITHUB_ENV"
